@@ -20,7 +20,7 @@ A box named NAME is published at https://NAME.${config.domain} as soon as someth
 A box is a trial unless created with permanent: it is deleted ${TRIAL_DAYS} days after creation, with everything in it, and the time cannot be extended. Keep code and setup steps in a Git repository, not only in the box. To make a trial permanent, create a new permanent box and set it up again from the repository.
 </lifetime>
 <gate>
-By default the proxy asks a browser for the owner's passphrase before letting it reach a box. Create a box with gate false only when it has its own authentication or must be reached by non-browser clients.
+By default the proxy asks a browser for the owner's passphrase before letting it reach a box. Create a box with gate false only when it has its own authentication or must be reached by non-browser clients. When the gate is on, you cannot open the public URL yourself: verify the app inside the box (for example with curl http://127.0.0.1:PORT) and give the URL to the owner to open.
 </gate>
 <shell>
 A shell call is stopped after at most ${SHELL_LIMIT_SECONDS} seconds. Start longer work in the background, for example with systemd-run --unit NAME COMMAND, and read its result later with journalctl -u NAME.
