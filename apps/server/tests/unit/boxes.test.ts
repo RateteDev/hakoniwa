@@ -1,0 +1,61 @@
+import { expect, test } from "bun:test";
+import { expiresAt, isBoxName, isExpired, toBox } from "../../src/boxes.ts";
+import type { IncusInstance } from "../../src/incus.ts";
+
+function instance(config: Record<string, string>): IncusInstance {
+  return {
+    name: "demo",
+    status: "Running",
+    created_at: "2026-01-01T00:00:00Z",
+    config,
+    state: {
+      network: {
+        eth0: {
+          addresses: [
+            { family: "inet6", address: "fe80::1", scope: "link" },
+            { family: "inet", address: "10.0.0.5", scope: "global" },
+          ],
+        },
+      },
+    },
+    snapshots: [{ name: "before", created_at: "2026-01-02T00:00:00Z" }],
+  };
+}
+
+const trial = {
+  "user.hakoniwa.lifetime": "trial",
+  "user.hakoniwa.gate": "on",
+  "user.hakoniwa.port": "8080",
+};
+
+test("お試しの箱は作成の7日後に期限が切れる", () => {
+  expect(expiresAt("2026-01-01T00:00:00Z").toISOString()).toBe("2026-01-08T00:00:00.000Z");
+});
+
+test("お試しの箱は期限を過ぎると掃除の対象になる", () => {
+  const box = toBox(instance(trial), "example.com");
+  expect(isExpired(box, new Date("2026-01-07T23:59:59Z"))).toBe(false);
+  expect(isExpired(box, new Date("2026-01-08T00:00:00Z"))).toBe(true);
+});
+
+test("永続の箱は期限を持たず掃除の対象にならない", () => {
+  const box = toBox(instance({ ...trial, "user.hakoniwa.lifetime": "permanent" }), "example.com");
+  expect(box.expires_at).toBeNull();
+  expect(isExpired(box, new Date("2099-01-01T00:00:00Z"))).toBe(false);
+});
+
+test("箱の転送先はIPv4のグローバルアドレスと設定のポートになる", () => {
+  const box = toBox(instance(trial), "example.com");
+  expect([box.address, box.port, box.url]).toEqual(["10.0.0.5", 8080, "https://demo.example.com"]);
+});
+
+test("設定の欠けた箱は既定値で補わずエラーにする", () => {
+  expect(() => toBox(instance({ "user.hakoniwa.lifetime": "trial" }), "example.com")).toThrow();
+});
+
+test("ホスト名にできない名前とMCPの名前は箱の名前にできない", () => {
+  expect(["demo", "my-app2"].map(isBoxName)).toEqual([true, true]);
+  expect(["hakoniwa", "a.b", "Demo", "-a", "a-", "1a", ""].map(isBoxName)).toEqual(
+    Array(7).fill(false),
+  );
+});
