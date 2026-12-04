@@ -98,6 +98,10 @@ export async function forward(
   }
 }
 
+function safeCloseCode(code: number): number {
+  return code === 1000 || (code >= 3000 && code <= 4999) ? code : 1011;
+}
+
 export const websocket = {
   open(socket: ServerWebSocket<Tunnel>) {
     const tunnel = socket.data;
@@ -117,7 +121,7 @@ export const websocket = {
       socket.send(event.data);
     });
     upstream.addEventListener("close", (event) => {
-      socket.close(event.code === 1005 || event.code === 1006 ? 1011 : event.code, event.reason);
+      socket.close(safeCloseCode(event.code), event.reason);
     });
     upstream.addEventListener("error", () => {
       socket.close(1011);

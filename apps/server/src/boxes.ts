@@ -65,7 +65,11 @@ function oneOf<T extends string>(instance: IncusInstance, key: string, choices: 
 export function toBox(instance: IncusInstance, domain: string): Box {
   const lifetime = oneOf(instance, KEY_LIFETIME, ["trial", "permanent"] as const);
   const gate = oneOf(instance, KEY_GATE, ["on", "off"] as const);
-  const port = Number(configValue(instance, KEY_PORT));
+  const rawPort = configValue(instance, KEY_PORT);
+  const port = Number(rawPort);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new BoxError(`box ${instance.name} has an invalid ${KEY_PORT}: ${rawPort}`);
+  }
   const addresses = instance.state?.network?.eth0?.addresses ?? [];
   const address = addresses.find((a) => a.family === "inet" && a.scope === "global");
   return {
@@ -85,17 +89,64 @@ export function isExpired(box: Box, now: Date): boolean {
   return box.expires_at !== null && new Date(box.expires_at).getTime() <= now.getTime();
 }
 
-function tail(text: string): string {
-  if (text.length <= OUTPUT_LIMIT) {
+function formatOutput(text: string, omitted: number): string {
+  if (omitted === 0) {
     return text;
   }
-  return `[first ${text.length - OUTPUT_LIMIT} characters omitted]\n${text.slice(-OUTPUT_LIMIT)}`;
+  return `[first ${omitted} characters omitted]\n${text}`;
+}
+
+export class RouteCache {
+  private snapshot: { boxes: Map<string, Box>; at: number } | null = null;
+  private pending: Promise<Map<string, Box>> | null = null;
+  private generation = 0;
+
+  constructor(
+    private load: () => Promise<Box[]>,
+    private ttlMs: number,
+  ) {}
+
+  async get(name: string, now = Date.now()): Promise<Box | null> {
+    if (this.snapshot !== null && now - this.snapshot.at < this.ttlMs) {
+      return this.snapshot.boxes.get(name) ?? null;
+    }
+    if (this.pending === null) {
+      const gen = this.generation;
+      this.pending = this.load()
+        .then((list) => {
+          const boxes = new Map(list.map((box) => [box.name, box]));
+          if (this.generation === gen) {
+            this.snapshot = { boxes, at: now };
+          }
+          return boxes;
+        })
+        .finally(() => {
+          if (this.generation === gen) {
+            this.pending = null;
+          }
+        });
+    }
+    const boxes = await this.pending;
+    return boxes.get(name) ?? null;
+  }
+
+  clear(): void {
+    this.generation += 1;
+    this.snapshot = null;
+    this.pending = null;
+  }
+
+  get size(): number {
+    return this.snapshot?.boxes.size ?? 0;
+  }
 }
 
 export class Boxes {
-  private routes = new Map<string, { box: Box | null; at: number }>();
+  private routes: RouteCache;
 
-  constructor(private config: Config) {}
+  constructor(private config: Config) {
+    this.routes = new RouteCache(() => this.list(), ROUTE_CACHE_MS);
+  }
 
   async list(): Promise<Box[]> {
     const instances = await incus.listInstances();
@@ -118,13 +169,7 @@ export class Boxes {
   }
 
   async route(name: string): Promise<Box | null> {
-    const cached = this.routes.get(name);
-    if (cached !== undefined && Date.now() - cached.at < ROUTE_CACHE_MS) {
-      return cached.box;
-    }
-    const box = await this.find(name);
-    this.routes.set(name, { box, at: Date.now() });
-    return box;
+    return this.routes.get(name);
   }
 
   async create(input: {
@@ -170,19 +215,19 @@ export class Boxes {
 
   async shell(name: string, command: string, timeoutSeconds: number): Promise<ShellResult> {
     await this.get(name);
-    const result = await incus.exec(name, [
-      "timeout",
-      "--kill-after=5",
-      String(timeoutSeconds),
-      "bash",
-      "-lc",
-      command,
-    ]);
+    const startedAt = Date.now();
+    const result = await incus.exec(
+      name,
+      ["timeout", "--kill-after=5", String(timeoutSeconds), "bash", "-lc", command],
+      OUTPUT_LIMIT,
+    );
+    const elapsedMs = Date.now() - startedAt;
     return {
       exit_code: result.exitCode,
-      timed_out: result.exitCode === 124 || result.exitCode === 137,
-      stdout: tail(result.stdout),
-      stderr: tail(result.stderr),
+      timed_out:
+        (result.exitCode === 124 || result.exitCode === 137) && elapsedMs >= timeoutSeconds * 1000,
+      stdout: formatOutput(result.stdout, result.stdoutOmitted),
+      stderr: formatOutput(result.stderr, result.stderrOmitted),
     };
   }
 

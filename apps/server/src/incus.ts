@@ -17,22 +17,60 @@ export type RunResult = {
   exitCode: number;
   stdout: string;
   stderr: string;
+  stdoutOmitted: number;
+  stderrOmitted: number;
 };
 
 export class IncusError extends Error {}
 
-export async function run(args: string[]): Promise<RunResult> {
+async function readStream(
+  stream: ReadableStream<Uint8Array>,
+  maxChars?: number,
+): Promise<{ text: string; omitted: number }> {
+  if (maxChars === undefined) {
+    return { text: await new Response(stream).text(), omitted: 0 };
+  }
+  const reader = stream.getReader();
+  const decoder = new TextDecoder("utf-8");
+  let buffer = "";
+  let omitted = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) {
+      break;
+    }
+    buffer += decoder.decode(value, { stream: true });
+    if (buffer.length > maxChars) {
+      omitted += buffer.length - maxChars;
+      buffer = buffer.slice(-maxChars);
+    }
+  }
+  buffer += decoder.decode();
+  if (buffer.length > maxChars) {
+    omitted += buffer.length - maxChars;
+    buffer = buffer.slice(-maxChars);
+  }
+  return { text: buffer, omitted };
+}
+
+export async function run(args: string[], maxOutputChars?: number): Promise<RunResult> {
   const proc = Bun.spawn(["incus", ...args], {
     stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",
   });
   const [stdout, stderr, exitCode] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
+    readStream(proc.stdout, maxOutputChars),
+    readStream(proc.stderr, maxOutputChars),
     proc.exited,
   ]);
-  return { exitCode, stdout, stderr };
+  return {
+    exitCode,
+    stdout: stdout.text,
+    stderr: stderr.text,
+    stdoutOmitted: stdout.omitted,
+    stderrOmitted: stderr.omitted,
+  };
 }
 
 async function must(args: string[]): Promise<string> {
@@ -60,8 +98,12 @@ export async function remove(name: string): Promise<void> {
   await must(["delete", name, "--force"]);
 }
 
-export async function exec(name: string, argv: string[]): Promise<RunResult> {
-  return run(["exec", name, "--", ...argv]);
+export async function exec(
+  name: string,
+  argv: string[],
+  maxOutputChars?: number,
+): Promise<RunResult> {
+  return run(["exec", name, "--", ...argv], maxOutputChars);
 }
 
 export async function createSnapshot(name: string, snapshot: string): Promise<void> {

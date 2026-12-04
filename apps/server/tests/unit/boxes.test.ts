@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { expiresAt, isBoxName, isExpired, toBox } from "../../src/boxes.ts";
+import { expiresAt, isBoxName, isExpired, RouteCache, toBox } from "../../src/boxes.ts";
 import type { IncusInstance } from "../../src/incus.ts";
 
 function instance(config: Record<string, string>): IncusInstance {
@@ -58,4 +58,24 @@ test("ホスト名にできない名前とMCPの名前は箱の名前にでき�
   expect(["hakoniwa", "a.b", "Demo", "-a", "a-", "1a", ""].map(isBoxName)).toEqual(
     Array(7).fill(false),
   );
+});
+
+test("経路キャッシュは存在しない名前を溜めず同時要求の読み込みを共有する", async () => {
+  let loads = 0;
+  const demo = toBox(instance(trial), "example.com");
+  const cache = new RouteCache(async () => {
+    loads += 1;
+    await Bun.sleep(10);
+    return [demo];
+  }, 5000);
+
+  const [found, missing1, missing2] = await Promise.all([
+    cache.get("demo", 1000),
+    cache.get("unknown-a", 1000),
+    cache.get("unknown-b", 1000),
+  ]);
+  expect(found?.name).toBe("demo");
+  expect([missing1, missing2]).toEqual([null, null]);
+  expect(loads).toBe(1);
+  expect(cache.size).toBe(1);
 });

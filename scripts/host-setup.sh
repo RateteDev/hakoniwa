@@ -9,7 +9,11 @@ fi
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 RUN_USER="$SUDO_USER"
 RUN_HOME="$(getent passwd "$RUN_USER" | cut -d: -f6)"
-BUN="$(sudo -iu "$RUN_USER" bash -lc 'command -v bun')"
+BUN="$(sudo -iu "$RUN_USER" bash -lc 'command -v bun' || true)"
+if [ -z "$BUN" ]; then
+  echo "bun not found in $RUN_USER's login PATH; install bun or expose it in login PATH, then run this again" >&2
+  exit 1
+fi
 
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y incus

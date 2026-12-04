@@ -1,7 +1,7 @@
 import pino from "pino";
 import { Boxes, MCP_LABEL } from "./boxes.ts";
 import { loadConfig } from "./config.ts";
-import { challenge, GATE_PATH, isOpen, signIn } from "./gate.ts";
+import { challenge, createGateSecret, GATE_PATH, isOpen, signIn } from "./gate.ts";
 import { handleMcp } from "./mcp.ts";
 import { boxLabel, forward, type Tunnel, websocket } from "./proxy.ts";
 
@@ -9,6 +9,7 @@ const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
 
 const log = pino();
 const config = loadConfig(process.env);
+const gateSecret = createGateSecret();
 const boxes = new Boxes(config);
 
 async function sweep(): Promise<void> {
@@ -45,9 +46,9 @@ const server = Bun.serve<Tunnel>({
     }
     if (box.gate) {
       if (url.pathname === GATE_PATH) {
-        return signIn(request, config.gateKeyHash, config.domain);
+        return signIn(request, config.gateKeyHash, gateSecret, config.domain);
       }
-      if (!isOpen(request, config.gateKeyHash)) {
+      if (!isOpen(request, gateSecret)) {
         return challenge(request);
       }
     }

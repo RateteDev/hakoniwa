@@ -67,6 +67,6 @@ flowchart LR
 | それ以外 | 文字だけの`401` |
 | `POST /__hakoniwa/gate`で合言葉が正しい | Cookieを出して元のパスへ`303` |
 
-Cookieは`Domain=<ドメイン>`・`HttpOnly`・`Secure`・`SameSite=Lax`で14日もち、1度通せば全ての箱に通る。
+Cookieにはサーバー起動時に生成する署名鍵で期限に署名したトークンを入れ、`Domain=<ドメイン>`・`HttpOnly`・`Secure`・`SameSite=Lax`で14日もち、1度通せば全ての箱に通る。サーバーを再起動すると合言葉の入れ直しになる。
 プロキシは箱へ転送するとき、ゲートの有無によらずこのCookieを取り除く。
 `/__hakoniwa/gate`はゲートが有効な箱では箱のアプリへ届かない。
