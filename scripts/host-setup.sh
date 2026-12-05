@@ -28,6 +28,15 @@ fi
 
 usermod -aG incus-admin "$RUN_USER"
 
+incus profile set default raw.apparmor 'signal (send,receive) peer=@{profile_name}//&unconfined,
+ptrace (read,trace) peer=@{profile_name}//&unconfined,'
+
+if command -v ufw >/dev/null 2>&1 && ufw status | grep -q '^Status: active'; then
+  ufw allow in on incusbr0
+  ufw route allow in on incusbr0
+  ufw route allow out on incusbr0
+fi
+
 if command -v docker >/dev/null 2>&1; then
   cat > /etc/systemd/system/hakoniwa-forward.service <<UNIT
 [Unit]
