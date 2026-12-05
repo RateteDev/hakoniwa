@@ -15,7 +15,7 @@ sudo scripts/host-setup.sh
 
 | 内容 | 理由 |
 |---|---|
-| `incus`を入れ、保存領域とブリッジ`incusbr0`が無ければ作る | 箱の実体 |
+| `incus`を入れ、保存領域が無ければ最小構成（`incusbr0`込み）で初期化する（すでに保存領域があり`incusbr0`だけ無い場合は作成手順を出して止める） | 箱の実体 |
 | 実行したユーザーを`incus-admin`グループへ入れる | サーバーが`incus`コマンドを呼ぶため |
 | Dockerがあれば、`incusbr0`の転送を許すルールを起動のたびに入れる常駐の設定を置く | Dockerが転送の既定を拒否にするので、そのままでは箱から外へ通信できない |
 | サーバーを常駐させる設定（`hakoniwa.service`）を置く | 起動時に自動で起こすため |
@@ -64,4 +64,5 @@ ingress:
 
 ```sh
 claude mcp add --transport http hakoniwa https://hakoniwa.example.com/mcp --header "Authorization: Bearer <APIキー>"
+agy mcp add --header "Authorization: Bearer <APIキー>" hakoniwa https://hakoniwa.example.com/mcp
 ```
