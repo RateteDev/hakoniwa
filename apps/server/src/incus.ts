@@ -113,3 +113,11 @@ export async function createSnapshot(name: string, snapshot: string): Promise<vo
 export async function restoreSnapshot(name: string, snapshot: string): Promise<void> {
   await must(["snapshot", "restore", name, snapshot]);
 }
+
+export async function pushFile(name: string, localPath: string, boxPath: string): Promise<void> {
+  await must(["file", "push", "-p", localPath, `${name}${boxPath}`]);
+}
+
+export async function pullFile(name: string, boxPath: string, localPath: string): Promise<void> {
+  await must(["file", "pull", `${name}${boxPath}`, localPath]);
+}

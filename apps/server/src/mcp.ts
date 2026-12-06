@@ -123,6 +123,58 @@ function buildServer(config: Config, boxes: Boxes): McpServer {
   );
 
   server.registerTool(
+    "push_file",
+    {
+      description:
+        'Write a file inside a box at an absolute path (creating parent directories if needed). Use encoding "base64" for binary files.',
+      inputSchema: {
+        name,
+        path: z
+          .string()
+          .describe("Absolute path inside the box, for example /opt/app/config.json."),
+        content: z.string().describe("File content as UTF-8 text or base64 depending on encoding."),
+        encoding: z.enum(["utf8", "base64"]).default("utf8"),
+      },
+    },
+    (input) =>
+      guarded(async () => {
+        const bytes = Buffer.from(input.content, input.encoding === "base64" ? "base64" : "utf8");
+        if (bytes.byteLength > 16 * 1024 * 1024) {
+          throw new Error("file too large (max 16 MiB)");
+        }
+        const written = await boxes.pushFile(input.name, input.path, bytes);
+        return { name: input.name, path: input.path, bytes: written };
+      }),
+  );
+
+  server.registerTool(
+    "pull_file",
+    {
+      description:
+        'Read a file from a box at an absolute path. Use encoding "base64" for binary files.',
+      inputSchema: {
+        name,
+        path: z.string().describe("Absolute path inside the box."),
+        encoding: z.enum(["utf8", "base64"]).default("utf8"),
+      },
+    },
+    (input) =>
+      guarded(async () => {
+        const bytes = await boxes.pullFile(input.name, input.path);
+        if (bytes.byteLength > 16 * 1024 * 1024) {
+          throw new Error("file too large (max 16 MiB)");
+        }
+        return {
+          name: input.name,
+          path: input.path,
+          bytes: bytes.byteLength,
+          encoding: input.encoding,
+          content: Buffer.from(bytes).toString(input.encoding === "base64" ? "base64" : "utf8"),
+        };
+      }),
+  );
+
+  server.registerTool(
     "snapshot",
     {
       description:

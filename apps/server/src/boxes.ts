@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Config } from "./config.ts";
 import type { IncusInstance } from "./incus.ts";
 import * as incus from "./incus.ts";
@@ -39,6 +42,17 @@ export class BoxError extends Error {}
 
 export function isBoxName(name: string): boolean {
   return NAME_PATTERN.test(name) && name !== MCP_LABEL;
+}
+
+export function validateBoxFilePath(raw: string): string {
+  if (!raw.startsWith("/") || raw.length <= 1 || raw.endsWith("/") || raw.includes("\0")) {
+    throw new BoxError("invalid box file path: must be an absolute path to a file");
+  }
+  const parts = raw.split("/").slice(1);
+  if (parts.some((p) => p === "" || p === "." || p === "..")) {
+    throw new BoxError("invalid box file path: empty, . or .. segments are not allowed");
+  }
+  return raw;
 }
 
 export function expiresAt(createdAt: string): Date {
@@ -258,5 +272,32 @@ export class Boxes {
       this.routes.clear();
     }
     return expired.map((box) => box.name);
+  }
+
+  async pushFile(name: string, boxPath: string, data: Uint8Array): Promise<number> {
+    const validPath = validateBoxFilePath(boxPath);
+    await this.get(name);
+    const dir = await mkdtemp(join(tmpdir(), "hakoniwa-file-"));
+    try {
+      const localPath = join(dir, "payload");
+      const bytes = await Bun.write(localPath, data);
+      await incus.pushFile(name, localPath, validPath);
+      return bytes;
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+
+  async pullFile(name: string, boxPath: string): Promise<Uint8Array> {
+    const validPath = validateBoxFilePath(boxPath);
+    await this.get(name);
+    const dir = await mkdtemp(join(tmpdir(), "hakoniwa-file-"));
+    try {
+      const localPath = join(dir, "payload");
+      await incus.pullFile(name, validPath, localPath);
+      return await Bun.file(localPath).bytes();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   }
 }
