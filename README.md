@@ -8,3 +8,7 @@
 just setup
 just --list
 ```
+
+## ライセンス
+
+[MIT](LICENSE)
