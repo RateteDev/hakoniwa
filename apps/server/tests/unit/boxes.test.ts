@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test";
-import { expiresAt, isBoxName, isExpired, RouteCache, toBox } from "../../src/boxes.ts";
+import {
+  expiresAt,
+  isBoxName,
+  isExpired,
+  RouteCache,
+  toBox,
+  validateBoxFilePath,
+} from "../../src/boxes.ts";
 import type { IncusInstance } from "../../src/incus.ts";
 
 function instance(config: Record<string, string>): IncusInstance {
@@ -78,4 +85,11 @@ test("経路キャッシュは存在しない名前を溜めず同時要求の�
   expect([missing1, missing2]).toEqual([null, null]);
   expect(loads).toBe(1);
   expect(cache.size).toBe(1);
+});
+
+test("箱のファイル転送パスは絶対パスのみ許可し不正なセグメントを拒否する", () => {
+  expect(validateBoxFilePath("/opt/app/data.bin")).toBe("/opt/app/data.bin");
+  for (const bad of ["", "/", "rel/path", "/dir/", "/a//b", "/a/../b", "/a/./b", "/a\0b"]) {
+    expect(() => validateBoxFilePath(bad)).toThrow();
+  }
 });

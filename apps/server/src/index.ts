@@ -2,7 +2,7 @@ import pino from "pino";
 import { Boxes, MCP_LABEL } from "./boxes.ts";
 import { loadConfig } from "./config.ts";
 import { challenge, createGateSecret, GATE_PATH, isOpen, signIn } from "./gate.ts";
-import { handleMcp } from "./mcp.ts";
+import { handleBoxFiles, handleMcp } from "./mcp.ts";
 import { boxLabel, forward, type Tunnel, websocket } from "./proxy.ts";
 
 const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
@@ -35,10 +35,14 @@ const server = Bun.serve<Tunnel>({
       return new Response("not found\n", { status: 404 });
     }
     if (label === MCP_LABEL) {
-      if (url.pathname !== "/mcp") {
-        return new Response("not found\n", { status: 404 });
+      if (url.pathname === "/mcp") {
+        return handleMcp(request, config, boxes);
       }
-      return handleMcp(request, config, boxes);
+      const fileMatch = /^\/boxes\/([^/]+)\/files$/.exec(url.pathname);
+      if (fileMatch?.[1] !== undefined) {
+        return handleBoxFiles(request, config, boxes, decodeURIComponent(fileMatch[1]));
+      }
+      return new Response("not found\n", { status: 404 });
     }
     const box = await boxes.route(label);
     if (box === null) {

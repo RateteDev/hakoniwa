@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
 import {
+  BoxError,
   type Boxes,
   DEFAULT_APP_PORT,
   MCP_LABEL,
@@ -24,7 +25,12 @@ By default the proxy asks a browser for the owner's passphrase before letting it
 </gate>
 <shell>
 A shell call is stopped after at most ${SHELL_LIMIT_SECONDS} seconds. Start longer work in the background, for example with systemd-run --unit NAME COMMAND, and read its result later with journalctl -u NAME.
-</shell>`;
+</shell>
+<files>
+Transfer files directly over HTTPS with the same Bearer API key without going through tool context:
+- Upload: curl -fsSL -H "Authorization: Bearer $KEY" -T local.bin "https://${MCP_LABEL}.${config.domain}/boxes/NAME/files?path=/abs/path"
+- Download: curl -fsSL -H "Authorization: Bearer $KEY" "https://${MCP_LABEL}.${config.domain}/boxes/NAME/files?path=/abs/path" -o local.bin
+</files>`;
 }
 
 function text(value: unknown) {
@@ -154,7 +160,9 @@ function buildServer(config: Config, boxes: Boxes): McpServer {
   return server;
 }
 
-export async function handleMcp(request: Request, config: Config, boxes: Boxes): Promise<Response> {
+const MAX_FILE_BYTES = 64 * 1024 * 1024;
+
+function requireApiKey(request: Request, config: Config): Response | null {
   const authorization = request.headers.get("authorization") ?? "";
   const key = authorization.startsWith("Bearer ") ? authorization.slice("Bearer ".length) : null;
   if (key === null || !verifyKey(key, config.apiKeyHash)) {
@@ -163,6 +171,14 @@ export async function handleMcp(request: Request, config: Config, boxes: Boxes):
       headers: { "www-authenticate": "Bearer" },
     });
   }
+  return null;
+}
+
+export async function handleMcp(request: Request, config: Config, boxes: Boxes): Promise<Response> {
+  const denied = requireApiKey(request, config);
+  if (denied !== null) {
+    return denied;
+  }
   const server = buildServer(config, boxes);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
@@ -170,4 +186,45 @@ export async function handleMcp(request: Request, config: Config, boxes: Boxes):
   });
   await server.connect(transport);
   return transport.handleRequest(request);
+}
+
+export async function handleBoxFiles(
+  request: Request,
+  config: Config,
+  boxes: Boxes,
+  boxName: string,
+): Promise<Response> {
+  const denied = requireApiKey(request, config);
+  if (denied !== null) {
+    return denied;
+  }
+  const boxPath = new URL(request.url).searchParams.get("path") ?? "";
+  try {
+    if (request.method === "PUT") {
+      const contentLength = Number(request.headers.get("content-length") ?? "0");
+      if (contentLength > MAX_FILE_BYTES) {
+        return Response.json({ error: "file too large" }, { status: 413 });
+      }
+      const data = await request.arrayBuffer();
+      if (data.byteLength > MAX_FILE_BYTES) {
+        return Response.json({ error: "file too large" }, { status: 413 });
+      }
+      const bytes = await boxes.pushFile(boxName, boxPath, data);
+      return Response.json({ ok: true, name: boxName, path: boxPath, bytes });
+    }
+    if (request.method === "GET") {
+      const data = await boxes.pullFile(boxName, boxPath);
+      return new Response(new Uint8Array(data), {
+        headers: {
+          "content-type": "application/octet-stream",
+          "cache-control": "no-store",
+        },
+      });
+    }
+    return new Response("method not allowed\n", { status: 405 });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const status = error instanceof BoxError ? 400 : 404;
+    return Response.json({ error: message }, { status });
+  }
 }
