@@ -41,7 +41,7 @@ export function forwardHeaders(request: Request): Headers {
 }
 
 function unavailable(box: Box): Response {
-  return new Response(`hakoniwa: box ${box.name} is not answering on port ${box.port}\n`, {
+  return new Response(`hakoniwa: ${box.name} is not answering on port ${box.port}\n`, {
     status: 502,
   });
 }

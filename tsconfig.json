@@ -11,5 +11,5 @@
     "types": ["bun-types"],
     "allowImportingTsExtensions": true
   },
-  "include": ["apps"]
+  "include": ["apps", "packages"]
 }

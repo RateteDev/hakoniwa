@@ -22,6 +22,7 @@ export type RunResult = {
 };
 
 export class IncusError extends Error {}
+export class TransferLimitError extends Error {}
 
 async function readStream(
   stream: ReadableStream<Uint8Array>,
@@ -104,6 +105,98 @@ export async function exec(
   maxOutputChars?: number,
 ): Promise<RunResult> {
   return run(["exec", name, "--", ...argv], maxOutputChars);
+}
+
+export async function execStreamIn(
+  name: string,
+  argv: string[],
+  body: ReadableStream<Uint8Array> | null,
+  maxBytes: number,
+): Promise<{ exitCode: number; stderr: string; bytes: number }> {
+  const proc = Bun.spawn(["incus", "exec", name, "--", ...argv], {
+    stdin: "pipe",
+    stdout: "ignore",
+    stderr: "pipe",
+  });
+  const stderrPromise = readStream(proc.stderr, 4000);
+  let bytes = 0;
+  let aborted = false;
+  try {
+    if (body !== null) {
+      const reader = body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) {
+          break;
+        }
+        bytes += value.byteLength;
+        if (bytes > maxBytes) {
+          aborted = true;
+          proc.kill("SIGTERM");
+          await reader.cancel().catch(() => {});
+          throw new TransferLimitError(`transfer exceeded limit of ${maxBytes} bytes`);
+        }
+        proc.stdin.write(value);
+        await proc.stdin.flush();
+      }
+    }
+    await proc.stdin.end();
+  } catch (error) {
+    if (!aborted) {
+      proc.kill("SIGTERM");
+    }
+    await proc.exited.catch(() => {});
+    await stderrPromise.catch(() => {});
+    throw error;
+  }
+  const [stderr, exitCode] = await Promise.all([stderrPromise, proc.exited]);
+  return { exitCode, stderr: stderr.text.trim(), bytes };
+}
+
+export function execStreamOut(
+  name: string,
+  argv: string[],
+  maxBytes: number,
+): ReadableStream<Uint8Array> {
+  const proc = Bun.spawn(["incus", "exec", name, "--", ...argv], {
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const stderrPromise = readStream(proc.stderr, 4000);
+  const reader = proc.stdout.getReader();
+  let bytes = 0;
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const { done, value } = await reader.read();
+      if (done) {
+        const [stderr, exitCode] = await Promise.all([stderrPromise, proc.exited]);
+        if (exitCode !== 0) {
+          controller.error(
+            new IncusError(stderr.text.trim() || `incus exec exited with ${exitCode}`),
+          );
+          return;
+        }
+        controller.close();
+        return;
+      }
+      bytes += value.byteLength;
+      if (bytes > maxBytes) {
+        proc.kill("SIGTERM");
+        await reader.cancel().catch(() => {});
+        await proc.exited.catch(() => {});
+        controller.error(new TransferLimitError(`transfer exceeded limit of ${maxBytes} bytes`));
+        return;
+      }
+      controller.enqueue(value);
+    },
+    async cancel() {
+      proc.kill("SIGTERM");
+      await reader.cancel().catch(() => {});
+      await proc.exited.catch(() => {});
+      await stderrPromise.catch(() => {});
+    },
+  });
 }
 
 export async function createSnapshot(name: string, snapshot: string): Promise<void> {

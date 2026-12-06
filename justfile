@@ -17,21 +17,31 @@ server-key:
     bun apps/server/tools/key.ts
 
 [doc('lint・format・型を検査する（ファイルは変えない）')]
-[group('Server')]
-server-check:
+[group('CI')]
+repo-checks:
     bunx biome check .
     bunx tsc -p tsconfig.json
 
 [doc('lintとformatの自動修正をかける')]
-[group('Server')]
-server-fix:
+[group('CI')]
+repo-fix:
     bunx biome check --write .
 
-[doc('ユニットテストを走らせる')]
+[doc('サーバーのユニットテストを走らせる')]
 [group('Server')]
 server-test:
     bun test apps/server/tests/unit
 
+[doc('ローカルMCPのユニットテストを走らせる')]
+[group('MCP')]
+mcp-test:
+    bun test apps/mcp/tests/unit
+
+[doc('共通プロトコルのユニットテストを走らせる')]
+[group('Protocol')]
+protocol-test:
+    bun test packages/protocol/tests/unit
+
 [doc('手元で全ての自動検査を走らせる')]
 [group('CI')]
-ci-local: server-check server-test
+ci-local: repo-checks server-test mcp-test protocol-test

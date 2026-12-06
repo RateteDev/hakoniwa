@@ -1,6 +1,15 @@
+import {
+  type HakoniwaInstance,
+  normalizeRemotePath,
+  type PushResult,
+  type ShellResult,
+  TRANSFER_LIMIT_BYTES,
+  type TransferKind,
+} from "@hakoniwa/protocol";
 import type { Config } from "./config.ts";
 import type { IncusInstance } from "./incus.ts";
 import * as incus from "./incus.ts";
+import { TransferLimitError } from "./incus.ts";
 
 export const TRIAL_DAYS = 7;
 export const SHELL_LIMIT_SECONDS = 120;
@@ -16,26 +25,42 @@ const OUTPUT_LIMIT = 30000;
 const ROUTE_CACHE_MS = 5000;
 const READY_WAIT_MS = 30000;
 
-export type Box = {
-  name: string;
-  url: string;
-  lifetime: "trial" | "permanent";
-  expires_at: string | null;
-  gate: boolean;
-  port: number;
-  status: string;
-  address: string | null;
-  snapshots: string[];
-};
+const PUSH_FILE_SCRIPT = [
+  "set -euo pipefail",
+  'target="$1"',
+  'if [ -d "$target" ]; then echo "target is an existing directory" >&2; exit 21; fi',
+  'parent=$(dirname -- "$target")',
+  'mkdir -p -- "$parent"',
+  'tmp=$(mktemp -- "$parent/.hakoniwa-push.XXXXXX")',
+  'cleanup() { rm -f -- "$tmp"; }',
+  "trap cleanup EXIT INT TERM",
+  'cat > "$tmp"',
+  'mv -f -- "$tmp" "$target"',
+  "trap - EXIT INT TERM",
+].join("\n");
 
-export type ShellResult = {
-  exit_code: number;
-  timed_out: boolean;
-  stdout: string;
-  stderr: string;
-};
+const PUSH_DIR_SCRIPT = [
+  "set -euo pipefail",
+  'target="$1"',
+  'if [ -e "$target" ] && [ ! -d "$target" ]; then echo "target is an existing file" >&2; exit 22; fi',
+  'mkdir -p -- "$target"',
+  'tar -xzf - --no-same-owner -C "$target"',
+].join("\n");
+
+const STAT_SCRIPT = [
+  'target="$1"',
+  'if [ ! -e "$target" ]; then echo "not_found"',
+  'elif [ -d "$target" ]; then echo "dir"',
+  'elif [ -f "$target" ]; then printf "file %s\\n" "$(stat -c %s -- "$target")"',
+  'else echo "unsupported"; fi',
+].join("\n");
+
+export type Box = HakoniwaInstance;
+export type { ShellResult };
 
 export class BoxError extends Error {}
+export class NotFoundError extends Error {}
+export { TransferLimitError };
 
 export function isBoxName(name: string): boolean {
   return NAME_PATTERN.test(name) && name !== MCP_LABEL;
@@ -48,7 +73,7 @@ export function expiresAt(createdAt: string): Date {
 function configValue(instance: IncusInstance, key: string): string {
   const value = instance.config[key];
   if (value === undefined) {
-    throw new BoxError(`box ${instance.name} has no ${key}`);
+    throw new BoxError(`hakoniwa ${instance.name} has no ${key}`);
   }
   return value;
 }
@@ -57,7 +82,7 @@ function oneOf<T extends string>(instance: IncusInstance, key: string, choices: 
   const value = configValue(instance, key);
   const found = choices.find((choice) => choice === value);
   if (found === undefined) {
-    throw new BoxError(`box ${instance.name} has an unknown ${key}: ${value}`);
+    throw new BoxError(`hakoniwa ${instance.name} has an unknown ${key}: ${value}`);
   }
   return found;
 }
@@ -68,7 +93,7 @@ export function toBox(instance: IncusInstance, domain: string): Box {
   const rawPort = configValue(instance, KEY_PORT);
   const port = Number(rawPort);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new BoxError(`box ${instance.name} has an invalid ${KEY_PORT}: ${rawPort}`);
+    throw new BoxError(`hakoniwa ${instance.name} has an invalid ${KEY_PORT}: ${rawPort}`);
   }
   const addresses = instance.state?.network?.eth0?.addresses ?? [];
   const address = addresses.find((a) => a.family === "inet" && a.scope === "global");
@@ -163,7 +188,7 @@ export class Boxes {
   async get(name: string): Promise<Box> {
     const box = await this.find(name);
     if (box === null) {
-      throw new BoxError(`no box named ${name}`);
+      throw new NotFoundError(`no hakoniwa named ${name}`);
     }
     return box;
   }
@@ -180,7 +205,7 @@ export class Boxes {
   }): Promise<Box> {
     if (!isBoxName(input.name)) {
       throw new BoxError(
-        `invalid box name: use lowercase letters, digits and hyphens, start with a letter, at most 40 characters, and not "${MCP_LABEL}"`,
+        `invalid hakoniwa name: use lowercase letters, digits and hyphens, start with a letter, at most 40 characters, and not "${MCP_LABEL}"`,
       );
     }
     await incus.launch(this.config.image, input.name, {
@@ -201,7 +226,7 @@ export class Boxes {
         return box;
       }
       if (Date.now() > deadline) {
-        throw new BoxError(`box ${name} started but got no IPv4 address`);
+        throw new BoxError(`hakoniwa ${name} started but got no IPv4 address`);
       }
       await Bun.sleep(500);
     }
@@ -231,6 +256,106 @@ export class Boxes {
     };
   }
 
+  async push(
+    name: string,
+    rawRemotePath: string,
+    kind: TransferKind,
+    body: ReadableStream<Uint8Array> | null,
+    maxBytes = TRANSFER_LIMIT_BYTES,
+  ): Promise<PushResult> {
+    await this.get(name);
+    let remotePath: string;
+    try {
+      remotePath = normalizeRemotePath(rawRemotePath);
+    } catch (error) {
+      throw new BoxError(error instanceof Error ? error.message : String(error));
+    }
+    if (kind === "file") {
+      if (remotePath === "/") {
+        throw new BoxError("cannot write a file to /");
+      }
+      const result = await incus.execStreamIn(
+        name,
+        ["bash", "-c", PUSH_FILE_SCRIPT, "_", remotePath],
+        body,
+        maxBytes,
+      );
+      if (result.exitCode !== 0) {
+        throw new BoxError(result.stderr || `push file failed with exit code ${result.exitCode}`);
+      }
+      return { kind: "file", remote_path: remotePath, bytes: result.bytes };
+    }
+
+    try {
+      const result = await incus.execStreamIn(
+        name,
+        ["bash", "-c", PUSH_DIR_SCRIPT, "_", remotePath],
+        body,
+        maxBytes,
+      );
+      if (result.exitCode === 22) {
+        throw new BoxError(result.stderr || "target is an existing file");
+      }
+      if (result.exitCode !== 0) {
+        throw new BoxError(
+          `push directory failed (partial files may remain in ${remotePath}): ${result.stderr || `exit code ${result.exitCode}`}`,
+        );
+      }
+      return { kind: "dir", remote_path: remotePath, bytes: result.bytes };
+    } catch (error) {
+      if (error instanceof TransferLimitError) {
+        throw new TransferLimitError(
+          `${error.message} (partial files may remain in ${remotePath})`,
+        );
+      }
+      throw error;
+    }
+  }
+
+  async pull(
+    name: string,
+    rawRemotePath: string,
+    maxBytes = TRANSFER_LIMIT_BYTES,
+  ): Promise<{ kind: TransferKind; remotePath: string; stream: ReadableStream<Uint8Array> }> {
+    await this.get(name);
+    let remotePath: string;
+    try {
+      remotePath = normalizeRemotePath(rawRemotePath);
+    } catch (error) {
+      throw new BoxError(error instanceof Error ? error.message : String(error));
+    }
+    const check = await incus.exec(name, ["bash", "-c", STAT_SCRIPT, "_", remotePath]);
+    if (check.exitCode !== 0) {
+      throw new BoxError(check.stderr.trim() || `failed to inspect ${remotePath}`);
+    }
+    const line = check.stdout.trim();
+    if (line === "not_found") {
+      throw new NotFoundError(`no file or directory at ${remotePath} in hakoniwa ${name}`);
+    }
+    if (line === "dir") {
+      return {
+        kind: "dir",
+        remotePath,
+        stream: incus.execStreamOut(name, ["tar", "-czf", "-", "-C", remotePath, "."], maxBytes),
+      };
+    }
+    if (line.startsWith("file ")) {
+      const size = Number(line.slice("file ".length));
+      if (!Number.isFinite(size) || size < 0) {
+        throw new BoxError(`failed to read size of ${remotePath}`);
+      }
+      if (size > maxBytes) {
+        throw new TransferLimitError(`file ${remotePath} is ${size} bytes, exceeding ${maxBytes}`);
+      }
+      return {
+        kind: "file",
+        remotePath,
+        stream: incus.execStreamOut(name, ["cat", "--", remotePath], maxBytes),
+      };
+    }
+    throw new BoxError(`${remotePath} is neither a regular file nor a directory`);
+  }
+
   async snapshot(name: string, snapshot: string): Promise<void> {
     if (!SNAPSHOT_PATTERN.test(snapshot)) {
       throw new BoxError("invalid snapshot name: use lowercase letters, digits and hyphens");
@@ -242,7 +367,7 @@ export class Boxes {
   async restore(name: string, snapshot: string): Promise<Box> {
     const box = await this.get(name);
     if (!box.snapshots.includes(snapshot)) {
-      throw new BoxError(`box ${name} has no snapshot named ${snapshot}`);
+      throw new NotFoundError(`hakoniwa ${name} has no snapshot named ${snapshot}`);
     }
     await incus.restoreSnapshot(name, snapshot);
     this.routes.clear();

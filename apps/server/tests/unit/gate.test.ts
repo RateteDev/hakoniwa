@@ -11,7 +11,7 @@ function request(cookie: string): Request {
   return new Request("http://demo.example.com/", { headers: { cookie } });
 }
 
-test("合言葉のCookieだけを取り除き箱のアプリのCookieは残す", () => {
+test("合言葉のCookieだけを取り除き箱庭のアプリのCookieは残す", () => {
   expect(stripGateCookie("a=1; hakoniwa_gate=secret; b=2")).toBe("a=1; b=2");
 });
 
@@ -37,7 +37,7 @@ test("有効期限内の正しい署名トークンだけがゲートを通る",
   expect(isOpen(request(`other=${token}`), secret, issuedAt)).toBe(false);
 });
 
-test("合言葉を通した後の戻り先は同じ箱の中のパスに限る", () => {
+test("合言葉を通した後の戻り先は同じ箱庭の中のパスに限る", () => {
   expect(safeNext("/page?x=1")).toBe("/page?x=1");
   expect(["//evil.example", "https://evil.example", "/\\evil.example", null].map(safeNext)).toEqual(
     ["/", "/", "/", "/"],

@@ -28,32 +28,32 @@ const trial = {
   "user.hakoniwa.port": "8080",
 };
 
-test("お試しの箱は作成の7日後に期限が切れる", () => {
+test("お試しの箱庭は作成の7日後に期限が切れる", () => {
   expect(expiresAt("2026-01-01T00:00:00Z").toISOString()).toBe("2026-01-08T00:00:00.000Z");
 });
 
-test("お試しの箱は期限を過ぎると掃除の対象になる", () => {
+test("お試しの箱庭は期限を過ぎると掃除の対象になる", () => {
   const box = toBox(instance(trial), "example.com");
   expect(isExpired(box, new Date("2026-01-07T23:59:59Z"))).toBe(false);
   expect(isExpired(box, new Date("2026-01-08T00:00:00Z"))).toBe(true);
 });
 
-test("永続の箱は期限を持たず掃除の対象にならない", () => {
+test("永続の箱庭は期限を持たず掃除の対象にならない", () => {
   const box = toBox(instance({ ...trial, "user.hakoniwa.lifetime": "permanent" }), "example.com");
   expect(box.expires_at).toBeNull();
   expect(isExpired(box, new Date("2099-01-01T00:00:00Z"))).toBe(false);
 });
 
-test("箱の転送先はIPv4のグローバルアドレスと設定のポートになる", () => {
+test("箱庭の転送先はIPv4のグローバルアドレスと設定のポートになる", () => {
   const box = toBox(instance(trial), "example.com");
   expect([box.address, box.port, box.url]).toEqual(["10.0.0.5", 8080, "https://demo.example.com"]);
 });
 
-test("設定の欠けた箱は既定値で補わずエラーにする", () => {
+test("設定の欠けた箱庭は既定値で補わずエラーにする", () => {
   expect(() => toBox(instance({ "user.hakoniwa.lifetime": "trial" }), "example.com")).toThrow();
 });
 
-test("ホスト名にできない名前とMCPの名前は箱の名前にできない", () => {
+test("ホスト名にできない名前とAPIの名前は箱庭の名前にできない", () => {
   expect(["demo", "my-app2"].map(isBoxName)).toEqual([true, true]);
   expect(["hakoniwa", "a.b", "Demo", "-a", "a-", "1a", ""].map(isBoxName)).toEqual(
     Array(7).fill(false),

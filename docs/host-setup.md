@@ -15,11 +15,11 @@ sudo scripts/host-setup.sh
 
 | 内容 | 理由 |
 |---|---|
-| `incus`を入れ、保存領域が無ければ最小構成（`incusbr0`込み）で初期化する（すでに保存領域があり`incusbr0`だけ無い場合は作成手順を出して止める） | 箱の実体 |
+| `incus`を入れ、保存領域が無ければ最小構成（`incusbr0`込み）で初期化する（すでに保存領域があり`incusbr0`だけ無い場合は作成手順を出して止める） | 箱庭の実体 |
 | 実行したユーザーを`incus-admin`グループへ入れる | サーバーが`incus`コマンドを呼ぶため |
-| Dockerがあれば、`incusbr0`の転送を許すルールを起動のたびに入れる常駐の設定を置く | Dockerが転送の既定を拒否にするので、そのままでは箱から外へ通信できない |
-| Incusの`default`プロファイルに、箱のAppArmorが拒否する`signal`と`ptrace`を、箱自身の重ね合わせ側（`<プロファイル名>//&unconfined`）に限って許す規則を足す | AppArmor 5のベータ版（Ubuntu系のカーネル7.0）では、箱のsystemdが`systemd-networkd`などの起動で拒否され、`initializing`のまま止まって箱にIPv4が付かない |
-| ufwが有効なら、`incusbr0`への入りと、入る転送・出る転送を許す | ufwがDHCPと転送を落とし、箱がIPv4を得られず外へ出られない |
+| Dockerがあれば、`incusbr0`の転送を許すルールを起動のたびに入れる常駐の設定を置く | Dockerが転送の既定を拒否にするので、そのままでは箱庭から外へ通信できない |
+| Incusの`default`プロファイルに、箱庭のAppArmorが拒否する`signal`と`ptrace`を、箱庭自身の重ね合わせ側（`<プロファイル名>//&unconfined`）に限って許す規則を足す | AppArmor 5のベータ版（Ubuntu系のカーネル7.0）では、箱庭のsystemdが`systemd-networkd`などの起動で拒否され、`initializing`のまま止まって箱庭にIPv4が付かない |
+| ufwが有効なら、`incusbr0`への入りと、入る転送・出る転送を許す | ufwがDHCPと転送を落とし、箱庭がIPv4を得られず外へ出られない |
 | サーバーを常駐させる設定（`hakoniwa.service`）を置く | 起動時に自動で起こすため |
 
 グループの変更は、ログインし直すと効く。
@@ -34,7 +34,7 @@ just server-key
 just server-key
 ```
 
-1つ目をMCPのAPIキー、2つ目を合言葉にする。
+1つ目をAPIキー、2つ目を合言葉にする。
 `key`は1度しか表示されないので控え、`hash`を`~/.config/hakoniwa/env`に書く。
 
 ```sh
@@ -66,7 +66,11 @@ ingress:
 
 ## 4. エージェントから繋ぐ
 
+エージェントを動かすVMや端末にこのリポジトリを置いて `just setup` を実行し、ローカルstdio MCP（`apps/mcp/src/index.ts`）を登録する。
+
 ```sh
-claude mcp add --transport http hakoniwa https://hakoniwa.example.com/mcp --header "Authorization: Bearer <APIキー>"
-agy mcp add --header "Authorization: Bearer <APIキー>" hakoniwa https://hakoniwa.example.com/mcp
+claude mcp add hakoniwa -e HAKONIWA_URL=https://hakoniwa.example.com -e HAKONIWA_API_KEY=<APIキー> -- bun <リポジトリ>/apps/mcp/src/index.ts
+agy mcp add -e HAKONIWA_URL=https://hakoniwa.example.com -e HAKONIWA_API_KEY=<APIキー> hakoniwa -- bun <リポジトリ>/apps/mcp/src/index.ts
 ```
+
+APIキーを外部コマンドから取得したい場合は、`HAKONIWA_API_KEY`の代わりに`HAKONIWA_API_KEY_CMD`を渡す。

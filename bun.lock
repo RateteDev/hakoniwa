@@ -10,17 +10,29 @@
         "typescript": "5.9.3",
       },
     },
+    "apps/mcp": {
+      "name": "@hakoniwa/mcp",
+      "version": "0.0.0",
+      "dependencies": {
+        "@hakoniwa/protocol": "workspace:*",
+        "@modelcontextprotocol/sdk": "^1.20.0",
+        "zod": "^3.25.0",
+      },
+    },
     "apps/server": {
       "name": "@hakoniwa/server",
       "version": "0.0.0",
       "dependencies": {
-        "@modelcontextprotocol/sdk": "^1.20.0",
+        "@hakoniwa/protocol": "workspace:*",
         "pino": "^9.0.0",
-        "zod": "^3.25.0",
       },
       "devDependencies": {
         "pino-pretty": "^13.0.0",
       },
+    },
+    "packages/protocol": {
+      "name": "@hakoniwa/protocol",
+      "version": "0.0.0",
     },
   },
   "packages": {
@@ -41,6 +53,10 @@
     "@biomejs/cli-win32-arm64": ["@biomejs/cli-win32-arm64@2.3.8", "", { "os": "win32", "cpu": "arm64" }, "sha512-H4IoCHvL1fXKDrTALeTKMiE7GGWFAraDwBYFquE/L/5r1927Te0mYIGseXi4F+lrrwhSWbSGt5qPFswNoBaCxg=="],
 
     "@biomejs/cli-win32-x64": ["@biomejs/cli-win32-x64@2.3.8", "", { "os": "win32", "cpu": "x64" }, "sha512-RguzimPoZWtBapfKhKjcWXBVI91tiSprqdBYu7tWhgN8pKRZhw24rFeNZTNf6UiBfjCYCi9eFQs/JzJZIhuK4w=="],
+
+    "@hakoniwa/mcp": ["@hakoniwa/mcp@workspace:apps/mcp"],
+
+    "@hakoniwa/protocol": ["@hakoniwa/protocol@workspace:packages/protocol"],
 
     "@hakoniwa/server": ["@hakoniwa/server@workspace:apps/server"],
 
