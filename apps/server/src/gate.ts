@@ -119,6 +119,7 @@ function page(next: string, failed: boolean): string {
   .gate-input { padding: 0 12px; border-width: 1px; border-style: solid; }
   .gate-button { margin-top: 16px; border-width: 0; cursor: pointer; }
   .gate-error { margin: 8px 0 0; font-size: 14px; }
+  .gate-user { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 @layer design {
   .gate-input, .gate-button { border-radius: 8px; }
@@ -133,6 +134,7 @@ function page(next: string, failed: boolean): string {
 <h1 class="gate-title"><svg class="gate-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 3 7.5v9L12 21l9-4.5v-9L12 3Z"/><path d="M3 7.5 12 12l9-4.5M12 12v9"/></svg>hakoniwa</h1>
 <form method="post" action="${GATE_PATH}">
 <input type="hidden" name="next" value="${escapeHtml(next)}">
+<input class="gate-user" name="username" type="text" autocomplete="username" value="hakoniwa" readonly tabindex="-1" aria-hidden="true">
 <label class="gate-label" for="key">合言葉</label>
 <input class="gate-input" id="key" name="key" type="password" autocomplete="current-password" required autofocus>
 ${error}
