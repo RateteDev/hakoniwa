@@ -121,3 +121,24 @@ export async function pushFile(name: string, localPath: string, boxPath: string)
 export async function pullFile(name: string, boxPath: string, localPath: string): Promise<void> {
   await must(["file", "pull", `${name}${boxPath}`, localPath]);
 }
+
+export async function execBytes(
+  name: string,
+  argv: string[],
+  stdinBytes?: Uint8Array,
+): Promise<Uint8Array> {
+  const proc = Bun.spawn(["incus", "exec", name, "--", ...argv], {
+    stdin: stdinBytes ? new Blob([new Uint8Array(stdinBytes)]) : "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [stdoutBuf, stderrText, exitCode] = await Promise.all([
+    new Response(proc.stdout).arrayBuffer(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+  if (exitCode !== 0) {
+    throw new IncusError(stderrText.trim() || `incus exec exited with ${exitCode}`);
+  }
+  return new Uint8Array(stdoutBuf);
+}

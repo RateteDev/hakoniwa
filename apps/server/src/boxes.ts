@@ -55,6 +55,18 @@ export function validateBoxFilePath(raw: string): string {
   return raw;
 }
 
+export function validateBoxDirPath(raw: string): string {
+  const trimmed = raw.length > 1 && raw.endsWith("/") ? raw.slice(0, -1) : raw;
+  if (!trimmed.startsWith("/") || trimmed.length <= 1 || trimmed.includes("\0")) {
+    throw new BoxError("invalid box dir path: must be an absolute non-root directory path");
+  }
+  const parts = trimmed.split("/").slice(1);
+  if (parts.some((p) => p === "" || p === "." || p === "..")) {
+    throw new BoxError("invalid box dir path: empty, . or .. segments are not allowed");
+  }
+  return trimmed;
+}
+
 export function expiresAt(createdAt: string): Date {
   return new Date(new Date(createdAt).getTime() + TRIAL_DAYS * 24 * 60 * 60 * 1000);
 }
@@ -299,5 +311,21 @@ export class Boxes {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  }
+
+  async pushDir(name: string, boxDir: string, archiveBytes: Uint8Array): Promise<void> {
+    const validDir = validateBoxDirPath(boxDir);
+    await this.get(name);
+    await incus.execBytes(
+      name,
+      ["sh", "-c", 'mkdir -p "$1" && tar -xzf - -C "$1"', "_", validDir],
+      archiveBytes,
+    );
+  }
+
+  async pullDir(name: string, boxDir: string): Promise<Uint8Array> {
+    const validDir = validateBoxDirPath(boxDir);
+    await this.get(name);
+    return incus.execBytes(name, ["tar", "-czf", "-", "-C", validDir, "."]);
   }
 }

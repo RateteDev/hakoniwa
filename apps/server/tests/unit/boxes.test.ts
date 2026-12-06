@@ -5,6 +5,7 @@ import {
   isExpired,
   RouteCache,
   toBox,
+  validateBoxDirPath,
   validateBoxFilePath,
 } from "../../src/boxes.ts";
 import type { IncusInstance } from "../../src/incus.ts";
@@ -91,5 +92,13 @@ test("箱のファイル転送パスは絶対パスのみ許可し不正なセ�
   expect(validateBoxFilePath("/opt/app/data.bin")).toBe("/opt/app/data.bin");
   for (const bad of ["", "/", "rel/path", "/dir/", "/a//b", "/a/../b", "/a/./b", "/a\0b"]) {
     expect(() => validateBoxFilePath(bad)).toThrow();
+  }
+});
+
+test("箱のディレクトリ転送パスはルート以外の絶対パスのみ許可する", () => {
+  expect(validateBoxDirPath("/opt/app")).toBe("/opt/app");
+  expect(validateBoxDirPath("/opt/app/")).toBe("/opt/app");
+  for (const bad of ["", "/", "rel/dir", "/a//b", "/a/../b", "/a/./b", "/a\0b"]) {
+    expect(() => validateBoxDirPath(bad)).toThrow();
   }
 });

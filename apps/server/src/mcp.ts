@@ -175,6 +175,52 @@ function buildServer(config: Config, boxes: Boxes): McpServer {
   );
 
   server.registerTool(
+    "push_dir",
+    {
+      description:
+        "Extract a gzip-compressed tar archive (.tar.gz as base64) into an absolute directory path inside a box (creating it if needed).",
+      inputSchema: {
+        name,
+        path: z.string().describe("Absolute directory path inside the box, for example /opt/app."),
+        archive_base64: z.string().describe("Base64-encoded .tar.gz archive."),
+      },
+    },
+    (input) =>
+      guarded(async () => {
+        const bytes = Buffer.from(input.archive_base64, "base64");
+        if (bytes.byteLength > 16 * 1024 * 1024) {
+          throw new Error("archive too large (max 16 MiB)");
+        }
+        await boxes.pushDir(input.name, input.path, bytes);
+        return { name: input.name, path: input.path, archive_bytes: bytes.byteLength };
+      }),
+  );
+
+  server.registerTool(
+    "pull_dir",
+    {
+      description: "Archive an absolute directory inside a box as .tar.gz and return it as base64.",
+      inputSchema: {
+        name,
+        path: z.string().describe("Absolute directory path inside the box."),
+      },
+    },
+    (input) =>
+      guarded(async () => {
+        const bytes = await boxes.pullDir(input.name, input.path);
+        if (bytes.byteLength > 16 * 1024 * 1024) {
+          throw new Error("archive too large (max 16 MiB)");
+        }
+        return {
+          name: input.name,
+          path: input.path,
+          archive_bytes: bytes.byteLength,
+          archive_base64: Buffer.from(bytes).toString("base64"),
+        };
+      }),
+  );
+
+  server.registerTool(
     "snapshot",
     {
       description:

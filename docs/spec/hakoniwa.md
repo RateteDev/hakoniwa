@@ -46,6 +46,8 @@ flowchart LR
 | `shell` | `name`、`command`、`timeout_seconds`（既定・上限とも`120`） | 箱の中で`bash -lc`をrootで実行し、終了コードと出力の末尾3万字を返す |
 | `push_file` | `name`、`path`、`content`、`encoding`（`"utf8"` 既定 / `"base64"`） | 箱の中の絶対パスへファイルを書き込む（親ディレクトリも自動作成） |
 | `pull_file` | `name`、`path`、`encoding`（`"utf8"` 既定 / `"base64"`） | 箱の中の絶対パスからファイルを読み出す |
+| `push_dir` | `name`、`path`、`archive_base64` | `.tar.gz`（base64）を箱の中の絶対ディレクトリへ展開する |
+| `pull_dir` | `name`、`path` | 箱の中の絶対ディレクトリを `.tar.gz`（base64）で読み出す |
 | `snapshot` | `name`、`snapshot` | 箱のディスク全体を名前を付けて保存する |
 | `restore` | `name`、`snapshot` | 箱をスナップショットへ戻して再起動する |
 
