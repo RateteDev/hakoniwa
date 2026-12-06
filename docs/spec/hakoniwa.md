@@ -11,7 +11,7 @@ flowchart LR
   subgraph host[ホスト]
     server[hakoniwa<br>127.0.0.1] -->|incusコマンド| incus[Incus]
     server -->|HTTP・WebSocket| hako1[箱庭 demo]
-    server --> hako2[箱庭 itoguchi]
+    server --> hako2[箱庭 atto]
     incus --- hako1
     incus --- hako2
   end
